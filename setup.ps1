@@ -52,6 +52,13 @@
         $triggers = (New-ScheduledTaskTrigger -AtStartup), $fastStartup
         Register-ScheduledTask winssh-stop -Action $action -Trigger $triggers -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
 
+        # Access lasts as long as this window. A closed or killed window cannot clean up after itself,
+        # so a watcher outside it waits for this process to end and then starts the cleanup.
+        $action = New-ScheduledTaskAction -Execute powershell -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"Wait-Process -Id $PID -ErrorAction SilentlyContinue; schtasks /run /tn winssh-stop`""
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
+        Register-ScheduledTask winssh-watch -Action $action -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
+        Start-ScheduledTask winssh-watch
+
         Invoke-WebRequest -UseBasicParsing "https://github.com/PowerShell/Win32-OpenSSH/releases/download/$opensshVersion/$opensshName.zip" -OutFile "$dir\openssh.zip"
         Invoke-WebRequest -UseBasicParsing "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-$cloudflaredArch.exe" -OutFile "$dir\cloudflared.exe"
         Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -134,6 +141,13 @@ Subsystem sftp sftp-server.exe
     Write-Host "  ssh -o StrictHostKeyChecking=accept-new -o ProxyCommand=`"cloudflared access ssh --hostname %h`" $user@$address`n"
     Write-Host "  Password: $password`n"
     if (-not $resolved) { Write-Host "  If ssh says `"no such host`", wait a minute and try again.`n" }
-    Write-Host 'Restarting or shutting down this PC ends access and removes everything. To do that now, without a restart:'
+    Write-Host 'Keep this window open. Closing it ends access and removes everything.' -ForegroundColor Yellow
+    Write-Host 'To do that from inside the SSH session, run:'
     Write-Host "  powershell -c `"irm $base/stop.ps1 | iex`"`n"
+
+    # Ctrl+C is for copying the password here, so it must not end access. Fails harmlessly without a console.
+    try { [Console]::TreatControlCAsInput = $true } catch { }
+    Wait-Process -Id (Get-CimInstance Win32_Service -Filter "Name='winssh-tunnel'").ProcessId -ErrorAction SilentlyContinue
+    try { [Console]::TreatControlCAsInput = $false } catch { }
+    Write-Host 'Access has ended. You can close this window.'
 }

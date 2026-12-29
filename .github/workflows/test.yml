@@ -21,7 +21,13 @@ jobs:
           }
           $hadSshData = Test-Path $env:ProgramData\ssh
 
-          $out = powershell -c "gc -Raw setup.ps1 | iex" 6>&1 | Out-String
+          # Setup keeps running while access is open, like the window a user sees.
+          $window = Start-Process powershell '-c "gc -Raw setup.ps1 | iex"' -RedirectStandardOutput out.txt -PassThru
+          foreach ($i in 1..120) {
+            Start-Sleep 1
+            $out = Get-Content -Raw out.txt
+            if ($out -match 'Keep this window open|Setup failed') { break }
+          }
           $password = [regex]::Match($out, 'Password: (\S+)').Groups[1].Value
           $target = [regex]::Match($out, 'winssh-temp@\S+').Value
           if (-not $password -or -not $target) { throw "setup failed:`n$out" }
@@ -35,7 +41,13 @@ jobs:
           $who = & $ssh -o StrictHostKeyChecking=accept-new -o "ProxyCommand=$pwd\cloudflared.exe access ssh --hostname %h" $target whoami
           Write-Host "logged in as: $who"
 
-          powershell -c "gc -Raw stop.ps1 | iex"
+          Stop-Process $window -Force  # everything must disappear on its own
+          foreach ($i in 1..60) {
+            if (-not (Get-ScheduledTask winssh-* -ErrorAction SilentlyContinue)) { break }
+            Start-Sleep 1
+          }
+          Write-Host "cleaned up after $i s"
+          if (Get-ScheduledTask winssh-* -ErrorAction SilentlyContinue) { throw 'tasks left behind' }
           if ($who -notlike '*\winssh-temp') { throw 'ssh login failed' }
           if (Get-Service winssh-*) { throw 'services left behind' }
           if (Get-LocalUser winssh-temp -ErrorAction SilentlyContinue) { throw 'account left behind' }

@@ -22,6 +22,12 @@
         return
     }
 
+    # Stop the tasks first, or they would start another cleanup later and remove a newer setup.
+    # As SYSTEM this script is the winssh-stop task itself.
+    if (-not [Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) { schtasks /end /tn winssh-stop 2>&1 | Out-Null }
+    schtasks /end /tn winssh-watch 2>&1 | Out-Null
+    schtasks /delete /tn winssh-watch /f 2>&1 | Out-Null
+
     $installed = Test-Path $dir
     Get-Process | Where-Object { $_.Path -like "$dir\*" } | Stop-Process -Force
     foreach ($name in 'winssh-tunnel', 'winssh-sshd') { sc.exe delete $name | Out-Null }
@@ -44,8 +50,7 @@
         Remove-Item $dir -Recurse -Force
         Start-Sleep 1
     }
-    schtasks /query /tn winssh-stop 2>&1 | Out-Null
-    if (-not $LASTEXITCODE) { schtasks /delete /tn winssh-stop /f | Out-Null }
+    schtasks /delete /tn winssh-stop /f 2>&1 | Out-Null
 
     $left = @(Get-Service winssh-*) + @(Get-LocalUser $user) + @(Get-Item $dir) + @(Get-Item "$env:SystemDrive\Users\$user*") | Where-Object { $_ }
     if ($left) { Write-Warning "winssh could not remove: $($left -join ', '). Restart the PC and run this again." }

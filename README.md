@@ -10,7 +10,7 @@ Paste into PowerShell, Command Prompt, or Windows Terminal, then click **Yes** o
 powershell -c "irm https://raw.githubusercontent.com/hkvn/winssh/main/setup.ps1 | iex"
 ```
 
-In under a minute it prints an `ssh` command and a password.
+In under a minute it prints an `ssh` command and a password. **Keep that window open**: access lasts until you close it.
 
 ## On your computer
 
@@ -30,15 +30,15 @@ Host *.trycloudflare.com
 
 ## End access
 
-Run on the PC, or inside the SSH session:
+Close the window. Windows then removes everything on its own, including the temporary account and any files in `C:\Users\winssh-temp`.
+
+To end access from inside the SSH session, or from another window:
 
 ```
 powershell -c "irm https://raw.githubusercontent.com/hkvn/winssh/main/stop.ps1 | iex"
 ```
 
-This removes everything, including the temporary account and any files in `C:\Users\winssh-temp`.
-
-Restarting the PC, or shutting it down, does the same automatically: Windows removes everything within about a minute of the next power-on. Sleep and hibernate do not.
+Signing out, restarting, or shutting down ends access too. If the cleanup is interrupted, it finishes at the next power-on. Sleep and hibernate only pause access.
 
 ## How it works
 
