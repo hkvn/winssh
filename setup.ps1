@@ -38,13 +38,19 @@
         Write-Host '[1/4] Downloading OpenSSH and cloudflared from GitHub...'
         New-Item -ItemType Directory $dir | Out-Null
 
-        # Remove everything at the next boot, from a local copy because the network may not be up yet.
+        # Remove everything at the next power-on, from a local copy because the network may not be up yet.
         # Registered first, so an interrupted setup is cleaned up too. stop.ps1 also starts this task.
         try { Set-ExecutionPolicy Bypass -Scope Process -Force } catch { }  # the task cmdlets are script modules
         $stop | Set-Content -Encoding ascii "$dir\stop.ps1"
         $action = New-ScheduledTaskAction -Execute powershell -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"iex (Get-Content -Raw '$dir\stop.ps1')`""  # not a pipe: that keeps the file open, so it could not be deleted
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-        Register-ScheduledTask winssh-stop -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
+        # Power-on after "Shut down" is usually not a boot: Fast Startup resumes the running services and
+        # skips startup triggers. Windows logs it as Kernel-Boot event 27 with boot type 1.
+        $fastStartup = Get-CimClass MSFT_TaskEventTrigger -Namespace root/Microsoft/Windows/TaskScheduler | New-CimInstance -ClientOnly
+        $fastStartup.Enabled = $true
+        $fastStartup.Subscription = '<QueryList><Query Path="System"><Select>*[System[Provider[@Name="Microsoft-Windows-Kernel-Boot"] and EventID=27] and EventData[Data[@Name="BootType"]="1"]]</Select></Query></QueryList>'
+        $triggers = (New-ScheduledTaskTrigger -AtStartup), $fastStartup
+        Register-ScheduledTask winssh-stop -Action $action -Trigger $triggers -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
 
         Invoke-WebRequest -UseBasicParsing "https://github.com/PowerShell/Win32-OpenSSH/releases/download/$opensshVersion/$opensshName.zip" -OutFile "$dir\openssh.zip"
         Invoke-WebRequest -UseBasicParsing "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-$cloudflaredArch.exe" -OutFile "$dir\cloudflared.exe"
@@ -128,6 +134,6 @@ Subsystem sftp sftp-server.exe
     Write-Host "  ssh -o StrictHostKeyChecking=accept-new -o ProxyCommand=`"cloudflared access ssh --hostname %h`" $user@$address`n"
     Write-Host "  Password: $password`n"
     if (-not $resolved) { Write-Host "  If ssh says `"no such host`", wait a minute and try again.`n" }
-    Write-Host 'Restarting this PC ends access and removes everything. To do that now, without a restart:'
+    Write-Host 'Restarting or shutting down this PC ends access and removes everything. To do that now, without a restart:'
     Write-Host "  powershell -c `"irm $base/stop.ps1 | iex`"`n"
 }
