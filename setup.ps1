@@ -61,7 +61,10 @@
         # sshd creates %ProgramData%\ssh on its own; remember whether it is ours to delete.
         if (-not (Test-Path "$env:ProgramData\ssh")) { New-Item "$dir\created-programdata-ssh" | Out-Null }
         Start-Process "$openssh\ssh-keygen.exe" "-q -t ed25519 -N `"`" -f `"$dir\host_key`"" -Wait -NoNewWindow
-        icacls "$dir\host_key" /inheritance:r /grant '*S-1-5-18:F' '*S-1-5-32-544:F' | Out-Null
+        # sshd rejects a host key owned by, or open to, the user who ran setup: only SYSTEM and Administrators.
+        $acl = New-Object Security.AccessControl.FileSecurity
+        $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)')
+        Set-Acl "$dir\host_key" $acl
         $sshPort = Get-FreePort
         @"
 Port $sshPort
