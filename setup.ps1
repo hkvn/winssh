@@ -42,7 +42,10 @@
         # Registered first, so an interrupted setup is cleaned up too. stop.ps1 also starts this task.
         try { Set-ExecutionPolicy Bypass -Scope Process -Force } catch { }  # the task cmdlets are script modules
         $stop | Set-Content -Encoding ascii "$dir\stop.ps1"
-        $action = New-ScheduledTaskAction -Execute powershell -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"iex (Get-Content -Raw '$dir\stop.ps1')`""  # not a pipe: that keeps the file open, so it could not be deleted
+        # Reads the whole file before running it: a pipe would keep it open, and it could not be deleted.
+        # Without stop.ps1, an earlier cleanup was cut off by a shutdown: only files and this task are left.
+        $command = "if (Test-Path '$dir\stop.ps1') { iex (Get-Content -Raw '$dir\stop.ps1') } else { Remove-Item '$dir' -Recurse -Force; schtasks /delete /tn winssh-stop /f }"
+        $action = New-ScheduledTaskAction -Execute powershell -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"$command`""
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
         # Power-on after "Shut down" is usually not a boot: Fast Startup resumes the running services and
         # skips startup triggers. Windows logs it as Kernel-Boot event 27 with boot type 1.
