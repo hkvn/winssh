@@ -15,13 +15,10 @@
     }
 
     if ($env:USERNAME -eq $user) {
-        # Cleanup kills this session, so let SYSTEM do it outside the session.
-        Set-ExecutionPolicy Bypass -Scope Process -Force
-        $action = New-ScheduledTaskAction -Execute powershell -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"irm $base/stop.ps1 | iex`""
-        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-        Register-ScheduledTask winssh-stop -Action $action -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
-        Start-ScheduledTask winssh-stop -ErrorAction Stop
-        Write-Host 'Removing winssh. This session will now disconnect.'
+        # Cleanup kills this session, so start the task from setup.ps1, which runs outside the session.
+        schtasks /run /tn winssh-stop | Out-Null
+        if ($LASTEXITCODE) { Write-Warning 'Could not start the cleanup. Restart the PC to remove winssh.' }
+        else { Write-Host 'Removing winssh. This session will now disconnect.' }
         return
     }
 

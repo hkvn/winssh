@@ -38,7 +38,7 @@ powershell -c "irm https://raw.githubusercontent.com/hkvn/winssh/main/stop.ps1 |
 
 This removes everything, including the temporary account and any files in `C:\Users\winssh-temp`.
 
-A restart also ends access, but the account and files stay on disk until you run the command above.
+Restarting the PC does the same automatically. Use **Restart**, not **Shut down**: with Windows Fast Startup, a shutdown can resume the running tunnel instead of ending it.
 
 ## How it works
 

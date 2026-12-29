@@ -25,7 +25,8 @@
         $listener.Stop()
     }
 
-    Invoke-RestMethod "$base/stop.ps1" | Invoke-Expression  # start clean if a previous run exists
+    $stop = Invoke-RestMethod "$base/stop.ps1"
+    Invoke-Expression $stop  # start clean if a previous run exists
 
     try {
         # Real OS architecture: $env:PROCESSOR_ARCHITECTURE lies in emulated processes.
@@ -36,6 +37,15 @@
 
         Write-Host '[1/4] Downloading OpenSSH and cloudflared from GitHub...'
         New-Item -ItemType Directory $dir | Out-Null
+
+        # Remove everything at the next boot, from a local copy because the network may not be up yet.
+        # Registered first, so an interrupted setup is cleaned up too. stop.ps1 also starts this task.
+        try { Set-ExecutionPolicy Bypass -Scope Process -Force } catch { }  # the task cmdlets are script modules
+        $stop | Set-Content -Encoding ascii "$dir\stop.ps1"
+        $action = New-ScheduledTaskAction -Execute powershell -Argument "-NoProfile -ExecutionPolicy Bypass -Command `"iex (Get-Content -Raw '$dir\stop.ps1')`""  # not a pipe: that keeps the file open, so it could not be deleted
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+        Register-ScheduledTask winssh-stop -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
+
         Invoke-WebRequest -UseBasicParsing "https://github.com/PowerShell/Win32-OpenSSH/releases/download/$opensshVersion/$opensshName.zip" -OutFile "$dir\openssh.zip"
         Invoke-WebRequest -UseBasicParsing "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-$cloudflaredArch.exe" -OutFile "$dir\cloudflared.exe"
         Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -110,7 +120,7 @@ Subsystem sftp sftp-server.exe
     } catch {
         Write-Host "Setup failed: $_" -ForegroundColor Red
         Get-Content "$dir\cloudflared.log" -Tail 5 -ErrorAction SilentlyContinue
-        Invoke-RestMethod "$base/stop.ps1" | Invoke-Expression
+        Invoke-Expression $stop
         return
     }
 
@@ -118,6 +128,6 @@ Subsystem sftp sftp-server.exe
     Write-Host "  ssh -o StrictHostKeyChecking=accept-new -o ProxyCommand=`"cloudflared access ssh --hostname %h`" $user@$address`n"
     Write-Host "  Password: $password`n"
     if (-not $resolved) { Write-Host "  If ssh says `"no such host`", wait a minute and try again.`n" }
-    Write-Host 'Access ends when this PC restarts. To end it now and remove everything:'
+    Write-Host 'Restarting this PC ends access and removes everything. To do that now, without a restart:'
     Write-Host "  powershell -c `"irm $base/stop.ps1 | iex`"`n"
 }
