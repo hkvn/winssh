@@ -45,7 +45,7 @@ A restart also ends access, but the account and files stay on disk until you run
 - Downloads OpenSSH and cloudflared from their GitHub releases into `C:\Program Files\winssh`.
 - Creates a local administrator, `winssh-temp`, with a random password. Only this account can log in.
 - Runs its own SSH server on `127.0.0.1`, reachable only through the tunnel. An existing OpenSSH server is not touched.
-- Opens a Cloudflare quick tunnel to it. The address is random and changes on every run.
+- Opens a Cloudflare quick tunnel to it. The address is random. Running setup again ends the previous access and gives a new address and password.
 
 Anyone with both the address and the password has full control of the PC, so share them carefully.
 
