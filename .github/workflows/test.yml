@@ -1,0 +1,43 @@
+name: test
+on: [push, pull_request]
+permissions: {}
+jobs:
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      RAW: https://raw.githubusercontent.com/${{ github.event.pull_request.head.repo.full_name || github.repository }}/${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - name: Set up, log in through the tunnel, remove
+        shell: powershell
+        run: |
+          $main = 'https://raw.githubusercontent.com/hkvn/winssh/main'
+          foreach ($name in 'setup', 'stop') {  # test this commit, not main
+            (irm "$env:RAW/$name.ps1").Replace($main, $env:RAW) | Set-Content "$name.ps1"
+          }
+          $hadSshData = Test-Path $env:ProgramData\ssh
+
+          $out = powershell -c "gc -Raw setup.ps1 | iex" 6>&1 | Out-String
+          $password = [regex]::Match($out, 'Password: (\S+)').Groups[1].Value
+          $target = [regex]::Match($out, 'winssh-temp@\S+').Value
+          if (-not $password -or -not $target) { throw "setup failed:`n$out" }
+          Write-Host "::add-mask::$password"
+
+          copy "$env:ProgramFiles\winssh\cloudflared.exe" .
+          "@echo $password" | Set-Content -Encoding ascii askpass.cmd
+          $env:SSH_ASKPASS = "$pwd\askpass.cmd"
+          $env:SSH_ASKPASS_REQUIRE = 'force'
+          $ssh = (Get-ChildItem "$env:ProgramFiles\winssh\OpenSSH-*\ssh.exe").FullName
+          $who = & $ssh -o StrictHostKeyChecking=accept-new -o "ProxyCommand=$pwd\cloudflared.exe access ssh --hostname %h" $target whoami
+          Write-Host "logged in as: $who"
+
+          powershell -c "gc -Raw stop.ps1 | iex"
+          if ($who -notlike '*\winssh-temp') { throw 'ssh login failed' }
+          if (Get-Service winssh-*) { throw 'services left behind' }
+          if (Get-LocalUser winssh-temp -ErrorAction SilentlyContinue) { throw 'account left behind' }
+          if (Test-Path "$env:ProgramFiles\winssh") { throw 'files left behind' }
+          if ((Test-Path $env:ProgramData\ssh) -ne $hadSshData) { throw 'ProgramData\ssh changed' }
